@@ -92,7 +92,7 @@ enum Tex {
 
     // 環境光用の空（正距円筒図法、上が天頂）
     static func sky() -> CGImage? {
-        image(width: 512, height: 256) { g, w, h in
+        image(width: 2048, height: 1024) { g, w, h in
             let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
             let colors = [
                 CGColor(srgbRed: 0.70, green: 0.68, blue: 0.62, alpha: 1),
@@ -104,7 +104,21 @@ enum Tex {
             if let grad = CGGradient(colorsSpace: space, colors: colors, locations: stops) {
                 g.drawLinearGradient(grad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: h), options: [])
             }
-            _ = w
+            // 地平線に遠くの木立を描く（窓の外が単色にならないように）
+            var r = Rng()
+            for layer in 0..<2 {
+                let base = h * 0.5 - 2, amp: CGFloat = layer == 0 ? 26 : 14
+                g.setFillColor(red: layer == 0 ? 0.56 : 0.44, green: layer == 0 ? 0.66 : 0.56, blue: layer == 0 ? 0.55 : 0.42, alpha: 1)
+                g.move(to: CGPoint(x: 0, y: base))
+                var x: CGFloat = 0
+                while x <= w {
+                    g.addLine(to: CGPoint(x: x, y: base + amp * (0.45 + 0.55 * r.next())))
+                    x += 10 + r.next() * 22
+                }
+                g.addLine(to: CGPoint(x: w, y: base))
+                g.closePath()
+                g.fillPath()
+            }
         }
     }
 }

@@ -12,6 +12,8 @@ struct BuiltScene {
     var center = SIMD3<Float>(0, 0, 0)
     var ldkEye = SIMD3<Float>(0, 1.35, 0)
     var ldkLook = SIMD3<Float>(0, 1.0, 0)
+    var walkEye = SIMD3<Float>(0, 1.5, 0)
+    var walkYaw: Float = 0
     var topHeight: Float = 5.2
 }
 
@@ -136,10 +138,39 @@ enum SceneBuilder {
         scene.root.addChild(scene.roof)
         scene.root.addChild(box(60, 0.02, 60, ground, cx, -0.21, cz))
 
+        // 屋外: 南のウッドデッキ、生け垣、木
+        let deck = mat(0.62, 0.52, 0.42, rough: 0.85)
+        let hedge = mat(0.36, 0.47, 0.30, rough: 0.95)
+        let leaf2 = mat(0.47, 0.58, 0.36, rough: 0.95)
+        scene.root.addChild(box(bx1 - bx0, 0.04, 1.8, deck, cx, -0.04, -by0 + 0.9 + 0.08))
+        scene.root.addChild(box(bx1 - bx0 + 14, 1.1, 0.7, hedge, cx, 0.35, -by0 + 6.5))
+        scene.root.addChild(box(0.7, 1.5, by1 - by0 + 12, hedge, bx0 - 6, 0.55, cz))
+        scene.root.addChild(box(0.7, 1.5, by1 - by0 + 12, hedge, bx1 + 7, 0.55, cz))
+        var rng = Tex.Rng()
+        for (tx, tz, ts) in [(bx0 - 5.5, -by0 + 2.0, Float(1.0)), (cx + 0.5, -by0 + 5.2, 1.25), (bx1 + 3.5, -by0 + 4.0, 0.9),
+                             (bx0 - 4.5, cz + 1.0, 1.1), (bx1 + 5.0, cz - 1.5, 1.2), (cx - 4.0, -by0 + 9.5, 1.5), (cx + 5.5, -by0 + 10.0, 1.4)] {
+            let tree = Entity()
+            tree.addChild(box(0.22 * ts, 2.6 * ts, 0.22 * ts, walnut, 0, 1.3 * ts - 0.2, 0))
+            for i in 0..<6 {
+                let ball = ModelEntity(mesh: .generateSphere(radius: (0.9 + Float(rng.next()) * 0.6) * ts), materials: [i % 2 == 0 ? green : leaf2])
+                ball.position = SIMD3<Float>((Float(rng.next()) - 0.5) * 1.8 * ts, (2.8 + Float(rng.next()) * 1.6) * ts, (Float(rng.next()) - 0.5) * 1.8 * ts)
+                tree.addChild(ball)
+            }
+            tree.position = SIMD3<Float>(tx, 0, tz)
+            scene.root.addChild(tree)
+        }
+
         if let lv = plan.levels.first, let ldk = lv.rooms.first(where: { $0.type == "ldk" }) {
             let kit = lv.rooms.first(where: { $0.type == "kitchen" }) ?? ldk
-            scene.ldkEye = SIMD3<Float>(m(ldk.x + ldk.w * 0.55), 1.4, -m(ldk.y + ldk.h - 500))
-            scene.ldkLook = SIMD3<Float>(m(ldk.x + ldk.w * 0.38), 0.9, -m(ldk.y + ldk.h * 0.15))
+            scene.ldkEye = SIMD3<Float>(m(ldk.x + ldk.w * 0.22), 1.4, -m(ldk.y + ldk.h - 350))
+            scene.ldkLook = SIMD3<Float>(m(ldk.x + ldk.w * 0.57), 0.9, -m(ldk.y + ldk.h * 0.18))
+            // 歩く視点は玄関から。玄関がなければ LDK の中央
+            let start = lv.rooms.first(where: { $0.type == "entry" }) ?? ldk
+            scene.walkEye = SIMD3<Float>(m(start.x + start.w / 2), 1.5, -m(start.y + start.h / 2))
+            // 最初はホール（なければ LDK）のほうを向く
+            let ahead = lv.rooms.first(where: { $0.type == "hall" }) ?? ldk
+            let toward = SIMD3<Float>(m(ahead.x + ahead.w / 2), 1.5, -m(ahead.y + ahead.h / 2)) - scene.walkEye
+            scene.walkYaw = atan2(toward.x, toward.z)
             _ = kit
             let warm = UIColor(red: 1.0, green: 0.91, blue: 0.80, alpha: 1)
             for rm in [ldk, kit] {
