@@ -143,11 +143,11 @@ enum SceneBuilder {
         let hedge = mat(0.36, 0.47, 0.30, rough: 0.95)
         let leaf2 = mat(0.47, 0.58, 0.36, rough: 0.95)
         scene.root.addChild(box(bx1 - bx0, 0.04, 1.8, deck, cx, -0.04, -by0 + 0.9 + 0.08))
-        scene.root.addChild(box(bx1 - bx0 + 14, 1.5, 0.7, hedge, cx, 0.55, -by0 + 6.5))
+        scene.root.addChild(box(bx1 - bx0 + 14, 1.1, 0.7, hedge, cx, 0.35, -by0 + 6.5))
         scene.root.addChild(box(0.7, 1.5, by1 - by0 + 12, hedge, bx0 - 6, 0.55, cz))
         scene.root.addChild(box(0.7, 1.5, by1 - by0 + 12, hedge, bx1 + 7, 0.55, cz))
         var rng = Tex.Rng()
-        for (tx, tz, ts) in [(bx0 - 3.5, -by0 + 4.5, Float(1.0)), (cx + 0.5, -by0 + 5.2, 1.25), (bx1 + 3.5, -by0 + 4.0, 0.9),
+        for (tx, tz, ts) in [(bx0 - 5.5, -by0 + 2.0, Float(1.0)), (cx + 0.5, -by0 + 5.2, 1.25), (bx1 + 3.5, -by0 + 4.0, 0.9),
                              (bx0 - 4.5, cz + 1.0, 1.1), (bx1 + 5.0, cz - 1.5, 1.2), (cx - 4.0, -by0 + 9.5, 1.5), (cx + 5.5, -by0 + 10.0, 1.4)] {
             let tree = Entity()
             tree.addChild(box(0.22 * ts, 2.6 * ts, 0.22 * ts, walnut, 0, 1.3 * ts - 0.2, 0))
@@ -167,7 +167,9 @@ enum SceneBuilder {
             // 歩く視点は玄関から。玄関がなければ LDK の中央
             let start = lv.rooms.first(where: { $0.type == "entry" }) ?? ldk
             scene.walkEye = SIMD3<Float>(m(start.x + start.w / 2), 1.5, -m(start.y + start.h / 2))
-            let toward = SIMD3<Float>(m(ldk.x + ldk.w / 2), 1.5, -m(ldk.y + ldk.h / 2)) - scene.walkEye
+            // 最初はホール（なければ LDK）のほうを向く
+            let ahead = lv.rooms.first(where: { $0.type == "hall" }) ?? ldk
+            let toward = SIMD3<Float>(m(ahead.x + ahead.w / 2), 1.5, -m(ahead.y + ahead.h / 2)) - scene.walkEye
             scene.walkYaw = atan2(toward.x, toward.z)
             _ = kit
             let warm = UIColor(red: 1.0, green: 0.91, blue: 0.80, alpha: 1)
