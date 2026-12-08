@@ -15,9 +15,14 @@ Madori Studio の技術検証用リポジトリ。サンプルの間取り（架
 
 ## 素材の出典
 
-`Resources/models/` の家具モデルは、Khronos glTF Sample Assets のモデルを USDZ に変換し、画像を 1024px 以下に縮小したもの。
+`Resources/models/` の家具モデルは、公開されている glTF モデルを USDZ に変換したもの。
 
-- `GlamVelvetSofa.usdz`: Glam Velvet Sofa © 2021 Wayfair, LLC（CC BY 4.0）。布をグレーの単色に固定
-- `Plant.usdz`: Diffuse Transmission Plant。形状は Rico Cilliers / Poly Haven（CC0）、質感 © 2024 Darmstadt Graphics Group GmbH（CC BY 4.0）。飾りの虫を除去
+- `GlamVelvetSofa.usdz`: Glam Velvet Sofa © 2021 Wayfair, LLC（CC BY 4.0）、Khronos glTF Sample Assets。布をグレーの単色に固定、画像を 1024px 以下に縮小
+- 次の 5 点は Poly Haven（CC0）の 1k 版
+  - `dining_chair_02.usdz`: Dining Chair 02（James Ray Cock）
+  - `modern_coffee_table_01.usdz`: Modern Coffee Table 01（Amin）
+  - `modern_wooden_cabinet.usdz`: Modern Wooden Cabinet（Patrik Pangerl）
+  - `potted_plant_01.usdz`: Potted Plant 01（Rico Cilliers）
+  - `side_table_01.usdz`: Side Table 01（James Ray Cock）
 
-変換には `tools/glb_to_usdz.py`（Blender の Python モジュール）を使った。
+取得と変換には `tools/polyhaven_fetch.py` と `tools/gltf_to_usdz.py`、`tools/glb_to_usdz.py`（Blender の Python モジュール）を使った。
