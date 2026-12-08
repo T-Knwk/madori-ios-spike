@@ -6,6 +6,7 @@ struct BuiltScene {
     let root = Entity()
     var levels: [Entity] = []
     var ceilings: [Entity] = []
+    var caps: [Entity] = []
     let roof = Entity()
     let interiorLights = Entity()
     var center = SIMD3<Float>(0, 0, 0)
@@ -31,14 +32,32 @@ enum SceneBuilder {
     static let walnut = mat(0.48, 0.35, 0.25, rough: 0.55)
     static let white = mat(0.98, 0.98, 0.97, rough: 0.3)
     static let greige = mat(0.72, 0.68, 0.63, rough: 0.5)
-    static let fabric = mat(0.79, 0.76, 0.72, rough: 0.95)
+    static let capMat = mat(0.42, 0.41, 0.40, rough: 0.9)
+    static let plankTex = Tex.texture(Tex.planks(base: (0.87, 0.78, 0.65), rows: 10))
+    static let tileTex = Tex.texture(Tex.tiles())
+    static let fabricTex = Tex.texture(Tex.speckle(base: (0.80, 0.77, 0.73), spread: 0.10, count: 9000))
+    static let rugTex = Tex.texture(Tex.speckle(base: (0.66, 0.62, 0.57), spread: 0.30, count: 60000))
+
+    static func textured(_ tex: TextureResource?, fallback: UIColor, rough: Float, repeatU: Float, repeatV: Float) -> PhysicallyBasedMaterial {
+        var p = PhysicallyBasedMaterial()
+        if let tex {
+            p.baseColor = .init(tint: .white, texture: .init(tex))
+            p.textureCoordinateTransform = .init(scale: SIMD2<Float>(repeatU, repeatV))
+        } else {
+            p.baseColor = .init(tint: fallback)
+        }
+        p.roughness = .init(floatLiteral: rough)
+        return p
+    }
+
+    static let fabric: Material = textured(fabricTex, fallback: UIColor(red: 0.79, green: 0.76, blue: 0.72, alpha: 1), rough: 1.0, repeatU: 2, repeatV: 2)
+    static let rug: Material = textured(rugTex, fallback: UIColor(red: 0.89, green: 0.87, blue: 0.82, alpha: 1), rough: 1.0, repeatU: 2, repeatV: 2)
     static let sage = mat(0.60, 0.64, 0.60, rough: 0.95)
     static let linen = mat(0.95, 0.94, 0.91, rough: 0.95)
     static let dark = mat(0.16, 0.16, 0.17, rough: 0.4)
     static let steel = mat(0.79, 0.80, 0.81, rough: 0.3, metal: true)
     static let green = mat(0.37, 0.49, 0.31, rough: 0.85)
     static let pot = mat(0.91, 0.89, 0.85, rough: 0.6)
-    static let rug = mat(0.89, 0.87, 0.82, rough: 1.0)
     static let ground = mat(0.72, 0.75, 0.65, rough: 1.0)
     static let roofMat = mat(0.23, 0.23, 0.23, rough: 0.7)
 
@@ -56,6 +75,12 @@ enum SceneBuilder {
         return e
     }
 
+    static func rbox(_ w: Float, _ h: Float, _ d: Float, _ r: Float, _ material: Material, _ x: Float, _ y: Float, _ z: Float) -> ModelEntity {
+        let e = ModelEntity(mesh: .generateBox(width: w, height: h, depth: d, cornerRadius: min(r, min(w, min(h, d)) / 2 - 0.001)), materials: [material])
+        e.position = SIMD3<Float>(x, y, z)
+        return e
+    }
+
     static func build(_ plan: Plan3D) -> BuiltScene {
         var scene = BuiltScene()
         let xs = plan.levels.flatMap { $0.rooms.flatMap { [$0.x, $0.x + $0.w] } }
@@ -68,6 +93,7 @@ enum SceneBuilder {
             let root = Entity()
             root.position.y = m(lv.z)
             let ceil = Entity()
+            let caps = Entity()
             let h = m(lv.ceil)
             let isTop = idx == plan.levels.count - 1
 
@@ -75,12 +101,15 @@ enum SceneBuilder {
                 if idx > 0 && rm.type == "stairs" { continue }
                 let wet = ["bath", "washroom", "toilet", "entry"].contains(rm.type)
                 let rx = m(rm.x + rm.w / 2), rz = -m(rm.y + rm.h / 2)
-                root.addChild(box(m(rm.w), 0.02, m(rm.h), wet ? tileFloor : woodFloor, rx, 0.01, rz))
+                let floorMat: Material = wet
+                    ? textured(tileTex, fallback: UIColor(red: 0.82, green: 0.80, blue: 0.77, alpha: 1), rough: 0.35, repeatU: m(rm.w) / 1.2, repeatV: m(rm.h) / 1.2)
+                    : textured(plankTex, fallback: UIColor(red: 0.84, green: 0.73, blue: 0.59, alpha: 1), rough: 0.5, repeatU: m(rm.w) / 1.5, repeatV: m(rm.h) / 1.5)
+                root.addChild(box(m(rm.w), 0.02, m(rm.h), floorMat, rx, 0.01, rz))
                 root.addChild(box(m(rm.w), 0.2, m(rm.h), slab, rx, -0.1, rz))
                 ceil.addChild(box(m(rm.w), 0.02, m(rm.h), ceilingMat, rx, h + 0.01, rz))
             }
             for w in lv.walls {
-                root.addChild(wall(w, height: (w.ext && !isTop) ? m(lv.story) : h))
+                root.addChild(wall(w, height: (w.ext && !isTop) ? m(lv.story) : h, caps: caps))
             }
             for f in lv.furniture {
                 root.addChild(furniture(f))
@@ -91,6 +120,8 @@ enum SceneBuilder {
                 }
             }
             root.addChild(ceil)
+            root.addChild(caps)
+            scene.caps.append(caps)
             scene.root.addChild(root)
             scene.levels.append(root)
             scene.ceilings.append(ceil)
@@ -109,13 +140,30 @@ enum SceneBuilder {
             let kit = lv.rooms.first(where: { $0.type == "kitchen" }) ?? ldk
             scene.ldkEye = SIMD3<Float>(m(ldk.x + ldk.w - 450), 1.35, -m(ldk.y + 450))
             scene.ldkLook = SIMD3<Float>(m(kit.x + kit.w * 0.35), 1.0, -m(kit.y + kit.h * 0.5))
+            let warm = UIColor(red: 1.0, green: 0.91, blue: 0.80, alpha: 1)
             for rm in [ldk, kit] {
-                let p = PointLight()
-                p.light.intensity = 9000
-                p.light.attenuationRadius = 7
-                p.light.color = UIColor(red: 1.0, green: 0.91, blue: 0.78, alpha: 1)
-                p.position = SIMD3<Float>(m(rm.x + rm.w / 2), m(lv.ceil) - 0.25, -m(rm.y + rm.h / 2))
-                scene.interiorLights.addChild(p)
+                // 天井のダウンライト（下向き）と、天井にむらを作らない低い位置の補助光
+                let nx = max(1, Int((rm.w / 2500).rounded())), ny = max(1, Int((rm.h / 2500).rounded()))
+                for i in 0..<nx {
+                    for j in 0..<ny {
+                        let px = m(rm.x + rm.w * (Double(i) + 0.5) / Double(nx)), pz = -m(rm.y + rm.h * (Double(j) + 0.5) / Double(ny))
+                        let sp = SpotLight()
+                        sp.light.intensity = 6000
+                        sp.light.innerAngleInDegrees = 50
+                        sp.light.outerAngleInDegrees = 85
+                        sp.light.attenuationRadius = 6
+                        sp.light.color = warm
+                        let from = SIMD3<Float>(px, m(lv.ceil) - 0.05, pz)
+                        sp.look(at: SIMD3<Float>(px, 0, pz + 0.001), from: from, relativeTo: nil)
+                        scene.interiorLights.addChild(sp)
+                    }
+                }
+                let fill = PointLight()
+                fill.light.intensity = 2500
+                fill.light.attenuationRadius = 8
+                fill.light.color = warm
+                fill.position = SIMD3<Float>(m(rm.x + rm.w / 2), 1.5, -m(rm.y + rm.h / 2))
+                scene.interiorLights.addChild(fill)
             }
         }
         scene.root.addChild(scene.interiorLights)
@@ -123,7 +171,7 @@ enum SceneBuilder {
     }
 
     // 壁。建具の開口を抜き、窓にはガラスと枠を入れる
-    static func wall(_ w: Wall, height: Float) -> Entity {
+    static func wall(_ w: Wall, height: Float, caps: Entity) -> Entity {
         let g = Entity()
         let t = m(w.t)
         let ext: Float = w.ext ? t / 2 : 0
@@ -137,6 +185,14 @@ enum SceneBuilder {
                 g.addChild(box(len, y1 - y0, thick, material, mid, cy, -c))
             } else {
                 g.addChild(box(thick, y1 - y0, len, material, c, cy, -mid))
+            }
+            // 俯瞰で壁の切り口が分かるよう、壁の上端に濃い色のふたを置く
+            if thick > 0.05, abs(y1 - height) < 0.001 {
+                if horizontal {
+                    caps.addChild(box(len, 0.012, thick, capMat, mid, y1 + 0.006, -c))
+                } else {
+                    caps.addChild(box(thick, 0.012, len, capMat, c, y1 + 0.006, -mid))
+                }
             }
         }
 
@@ -171,13 +227,18 @@ enum SceneBuilder {
         func add(_ bw: Float, _ bh: Float, _ bd: Float, _ material: Material, _ lx: Float, _ ly: Float, _ lz: Float) {
             g.addChild(box(bw, bh, bd, material, lx, ly + bh / 2, -lz))
         }
+        func radd(_ bw: Float, _ bh: Float, _ bd: Float, _ r: Float, _ material: Material, _ lx: Float, _ ly: Float, _ lz: Float) {
+            g.addChild(rbox(bw, bh, bd, r, material, lx, ly + bh / 2, -lz))
+        }
         switch f.cat ?? "" {
         case "sofa":
-            add(w, 0.28, d, fabric, 0, 0.08, 0)
-            add(w, 0.36, 0.2, fabric, 0, 0.36, d / 2 - 0.1)
-            add(0.18, 0.2, d, fabric, -w / 2 + 0.09, 0.36, 0)
-            add(0.18, 0.2, d, fabric, w / 2 - 0.09, 0.36, 0)
-            add(w - 0.4, 0.12, d - 0.25, linen, 0, 0.36, -0.1)
+            radd(w, 0.26, d, 0.05, fabric, 0, 0.1, 0)
+            radd(w, 0.42, 0.2, 0.07, fabric, 0, 0.34, d / 2 - 0.1)
+            radd(0.18, 0.24, d, 0.07, fabric, -w / 2 + 0.09, 0.34, 0)
+            radd(0.18, 0.24, d, 0.07, fabric, w / 2 - 0.09, 0.34, 0)
+            let cw = (w - 0.4) / 2
+            for sx: Float in [-1, 1] { radd(cw - 0.02, 0.14, d - 0.26, 0.05, fabric, sx * cw / 2, 0.34, -0.1) }
+            for sx: Float in [-1, 1] { for sz: Float in [-1, 1] { add(0.03, 0.1, 0.03, walnut, sx * (w / 2 - 0.08), 0, sz * (d / 2 - 0.08)) } }
         case "table":
             add(w, 0.04, d, oak, 0, h - 0.04, 0)
             for a: Float in [-1, 1] { for b: Float in [-1, 1] { add(0.04, h - 0.04, 0.04, oak, a * (w / 2 - 0.06), 0, b * (d / 2 - 0.06)) } }
@@ -224,8 +285,9 @@ enum SceneBuilder {
             add(w, h, d, white, 0, 0, 0)
         case "bed":
             add(w, 0.28, d, oak, 0, 0, 0)
-            add(w - 0.04, 0.2, d - 0.06, white, 0, 0.28, -0.02)
-            add(w - 0.02, 0.06, d * 0.6, sage, 0, 0.48, -d * 0.18)
+            radd(w - 0.04, 0.2, d - 0.06, 0.06, white, 0, 0.28, -0.02)
+            radd(w - 0.02, 0.08, d * 0.6, 0.035, sage, 0, 0.46, -d * 0.18)
+            for sx: Float in (w > 1.2 ? [-1, 1] : [0]) { radd(0.5, 0.1, 0.32, 0.045, linen, sx * w / 4, 0.48, d / 2 - 0.25) }
             add(w, 0.5, 0.05, oak, 0, 0.28, d / 2 - 0.025)
         case "desk":
             add(w, 0.03, d * 0.6, oak, 0, 0.69, 0)

@@ -27,6 +27,15 @@ struct ViewerView: UIViewRepresentable {
         let view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
         view.environment.background = .color(UIColor(red: 0.87, green: 0.89, blue: 0.89, alpha: 1))
         context.coordinator.attach(view)
+        if #available(iOS 18.0, *) {
+            // 空の色から環境光を作る（影の中が沈みすぎないように）
+            Task { @MainActor in
+                if let img = Tex.sky(), let env = try? await EnvironmentResource(equirectangular: img) {
+                    view.environment.lighting.resource = env
+                    view.environment.lighting.intensityExponent = 0.6
+                }
+            }
+        }
         context.coordinator.apply(mode)
         return view
     }
@@ -57,7 +66,7 @@ struct ViewerView: UIViewRepresentable {
             anchor.addChild(camera)
 
             let sun = DirectionalLight()
-            sun.light.intensity = 4500
+            sun.light.intensity = 4000
             sun.light.color = UIColor(red: 1.0, green: 0.95, blue: 0.88, alpha: 1)
             sun.shadow = DirectionalLightComponent.Shadow(maximumDistance: 40, depthBias: 3)
             let c = scene.center
@@ -76,6 +85,9 @@ struct ViewerView: UIViewRepresentable {
             let showAll = mode != .floor1
             for (i, lv) in scene.levels.enumerated() { lv.isEnabled = showAll || i == 0 }
             let withCeiling = mode == .exterior || mode == .ldk
+            for (i, cp) in scene.caps.enumerated() {
+                cp.isEnabled = (mode == .floor1 && i == 0) || (mode == .floor2 && i == scene.caps.count - 1)
+            }
             for (i, ce) in scene.ceilings.enumerated() {
                 ce.isEnabled = withCeiling || (mode == .floor2 && i < scene.ceilings.count - 1)
             }
@@ -84,11 +96,11 @@ struct ViewerView: UIViewRepresentable {
 
             switch mode {
             case .floor1:
-                orbit = true; target = c; distance = 17; yaw = -0.2; pitch = 0.95
-                camera.camera.fieldOfViewInDegrees = 34
+                orbit = true; target = c; distance = 27; yaw = -0.2; pitch = 1.0
+                camera.camera.fieldOfViewInDegrees = 42
             case .floor2:
-                orbit = true; target = c + SIMD3<Float>(0, 2.8, 0); distance = 17; yaw = -0.2; pitch = 0.95
-                camera.camera.fieldOfViewInDegrees = 34
+                orbit = true; target = c + SIMD3<Float>(0, 2.8, 0); distance = 27; yaw = -0.2; pitch = 1.0
+                camera.camera.fieldOfViewInDegrees = 42
             case .exterior:
                 orbit = true; target = c + SIMD3<Float>(0, 2.6, 0); distance = 24; yaw = -0.65; pitch = 0.1
                 camera.camera.fieldOfViewInDegrees = 38
@@ -126,7 +138,7 @@ struct ViewerView: UIViewRepresentable {
         @objc private func onPinch(_ g: UIPinchGestureRecognizer) {
             guard orbit else { return }
             if g.state == .began { pinchStart = distance }
-            distance = min(max(pinchStart / Float(g.scale), 4), 45)
+            distance = min(max(pinchStart / Float(g.scale), 4), 60)
             updateCamera()
         }
     }
