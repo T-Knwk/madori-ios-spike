@@ -11,7 +11,7 @@ Madori Studio の技術検証用リポジトリ。サンプルの間取り（架
 
 ## TestFlight
 
-`.github/workflows/testflight.yml` は、タグ `tf-*` を push したときに TestFlight へ送る。シークレット `APPLE_TEAM_ID`・`ASC_ISSUER_ID`・`ASC_KEY_ID`・`ASC_KEY_P8` が必要。
+`.github/workflows/testflight.yml` は、`testflight` ブランチに push したときに TestFlight へ送る。シークレット `APPLE_TEAM_ID`・`ASC_ISSUER_ID`・`ASC_KEY_ID`・`ASC_KEY_P8` が必要。
 
 ## 素材の出典
 
