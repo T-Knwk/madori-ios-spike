@@ -66,8 +66,13 @@ jobs:
 
       - name: TestFlight へ送る
         run: |
-          xcrun altool --upload-app -f build/export/*.ipa -t ios \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          # Apple 側の一時的なエラー（500 など）に備えて 3 回まで試す
+          for n in 1 2 3; do
+            if xcrun altool --upload-app -f build/export/*.ipa -t ios \
+              --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"; then exit 0; fi
+            echo "アップロード失敗（$n 回目）。90 秒後にやり直す"; sleep 90
+          done
+          exit 1
 
       - name: API キーを消す
         if: always()
