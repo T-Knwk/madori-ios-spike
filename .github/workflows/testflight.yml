@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   testflight:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -42,6 +42,7 @@ jobs:
         run: |
           which xcodegen || brew install xcodegen
           xcodegen generate
+          xcodebuild -version
 
       - name: アーカイブ（署名なし）
         run: |
