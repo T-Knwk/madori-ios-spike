@@ -1,9 +1,15 @@
 import SwiftUI
 import RealityKit
 import UIKit
+import Combine
+
+// 歩く視点の入力（左下のスティック）。x=右、y=前
+final class WalkInput: ObservableObject {
+    var vec = SIMD2<Float>(0, 0)
+}
 
 enum ViewMode: String, CaseIterable, Identifiable {
-    case floor1, floor2, exterior, ldk
+    case floor1, floor2, exterior, ldk, walk
 
     var id: String { rawValue }
 
@@ -13,6 +19,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
         case .floor2: return "2階"
         case .exterior: return "外観"
         case .ldk: return "LDK"
+        case .walk: return "歩く"
         }
     }
 }
@@ -20,8 +27,9 @@ enum ViewMode: String, CaseIterable, Identifiable {
 struct ViewerView: UIViewRepresentable {
     let plan: Plan3D
     var mode: ViewMode
+    let walk: WalkInput
 
-    func makeCoordinator() -> Coordinator { Coordinator(plan: plan) }
+    func makeCoordinator() -> Coordinator { Coordinator(plan: plan, walk: walk) }
 
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame: .zero, cameraMode: .nonAR, automaticallyConfigureSession: false)
@@ -31,6 +39,7 @@ struct ViewerView: UIViewRepresentable {
             // 空の色から環境光を作る（影の中が沈みすぎないように）
             Task { @MainActor in
                 if let img = Tex.sky(), let env = try? await EnvironmentResource(equirectangular: img) {
+                    view.environment.background = .skybox(env)
                     view.environment.lighting.resource = env
                     view.environment.lighting.intensityExponent = 0.6
                 }
@@ -55,9 +64,23 @@ struct ViewerView: UIViewRepresentable {
         private var yaw: Float = 0
         private var pitch: Float = 0.9
         private var pinchStart: Float = 17
+        private let walk: WalkInput
+        private var updateSub: Cancellable?
 
-        init(plan: Plan3D) {
+        init(plan: Plan3D, walk: WalkInput) {
             scene = SceneBuilder.build(plan)
+            self.walk = walk
+        }
+
+        // 毎フレーム、スティックの向きに歩く（壁の当たり判定はまだない）
+        private func tick(_ dt: Float) {
+            guard current == .walk else { return }
+            let v = walk.vec
+            guard simd_length(v) > 0.02 else { return }
+            let f = SIMD3<Float>(sin(yaw), 0, cos(yaw))
+            let r = SIMD3<Float>(-f.z, 0, f.x)
+            eye += (f * v.y + r * v.x) * 1.6 * dt
+            updateCamera()
         }
 
         func attach(_ view: ARView) {
@@ -74,6 +97,9 @@ struct ViewerView: UIViewRepresentable {
             anchor.addChild(sun)
 
             view.scene.addAnchor(anchor)
+            updateSub = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in
+                self?.tick(Float(e.deltaTime))
+            }
             view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(onPan(_:))))
             view.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(onPinch(_:))))
         }
@@ -84,15 +110,16 @@ struct ViewerView: UIViewRepresentable {
             let c = scene.center
             let showAll = mode != .floor1
             for (i, lv) in scene.levels.enumerated() { lv.isEnabled = showAll || i == 0 }
-            let withCeiling = mode == .exterior || mode == .ldk
+            let inside = mode == .ldk || mode == .walk
+            let withCeiling = mode == .exterior || inside
             for (i, cp) in scene.caps.enumerated() {
                 cp.isEnabled = (mode == .floor1 && i == 0) || (mode == .floor2 && i == scene.caps.count - 1)
             }
             for (i, ce) in scene.ceilings.enumerated() {
                 ce.isEnabled = withCeiling || (mode == .floor2 && i < scene.ceilings.count - 1)
             }
-            scene.roof.isEnabled = mode == .exterior || mode == .ldk
-            scene.interiorLights.isEnabled = mode == .ldk
+            scene.roof.isEnabled = mode == .exterior || inside
+            scene.interiorLights.isEnabled = inside
 
             switch mode {
             case .floor1:
@@ -109,6 +136,10 @@ struct ViewerView: UIViewRepresentable {
                 let dir = simd_normalize(scene.ldkLook - scene.ldkEye)
                 yaw = atan2(dir.x, dir.z); pitch = asin(dir.y)
                 camera.camera.fieldOfViewInDegrees = 62
+            case .walk:
+                orbit = false; eye = scene.walkEye
+                yaw = scene.walkYaw; pitch = -0.05
+                camera.camera.fieldOfViewInDegrees = 66
             }
             updateCamera()
         }

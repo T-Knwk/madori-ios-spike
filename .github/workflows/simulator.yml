@@ -49,7 +49,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/MadoriSpike.app
           mkdir -p shots
-          for v in floor1 floor2 exterior ldk; do
+          for v in floor1 floor2 exterior ldk walk; do
             xcrun simctl launch "$UDID" com.tknwk.madorispike -view "$v"
             sleep 15
             xcrun simctl io "$UDID" screenshot "shots/$v.png"

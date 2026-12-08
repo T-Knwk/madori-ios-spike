@@ -12,11 +12,17 @@ struct MadoriSpikeApp: App {
 struct ContentView: View {
     @State private var mode: ViewMode = ContentView.initialMode()
     private let plan = Plan3D.loadSample()
+    @StateObject private var walk = WalkInput()
 
     var body: some View {
         VStack(spacing: 0) {
-            ViewerView(plan: plan, mode: mode)
+            ViewerView(plan: plan, mode: mode, walk: walk)
                 .ignoresSafeArea(edges: .top)
+                .overlay(alignment: .bottomLeading) {
+                    if mode == .walk {
+                        Joystick(input: walk).padding(24)
+                    }
+                }
             Picker("視点", selection: $mode) {
                 ForEach(ViewMode.allCases) { m in
                     Text(m.label).tag(m)
