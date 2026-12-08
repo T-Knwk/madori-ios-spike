@@ -220,6 +220,29 @@ enum SceneBuilder {
         return g
     }
 
+    // 実物に近い家具モデル（USDZ）。読み込めなければ nil を返し、呼び出し側は簡略な形で代用する
+    static var modelCache: [String: Entity] = [:]
+    static func model(_ name: String, fitWidth: Float? = nil, fitHeight: Float? = nil) -> Entity? {
+        if modelCache[name] == nil {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "usdz"),
+                  let loaded = try? Entity.load(contentsOf: url) else {
+                print("model \(name): 読み込めません")
+                return nil
+            }
+            modelCache[name] = loaded
+        }
+        guard let e = modelCache[name]?.clone(recursive: true) else { return nil }
+        let b = e.visualBounds(relativeTo: nil)
+        guard b.extents.x > 0.001, b.extents.y > 0.001 else { return nil }
+        let k: Float = fitWidth.map { $0 / b.extents.x } ?? fitHeight.map { $0 / b.extents.y } ?? 1
+        e.scale = e.scale * k
+        e.position = SIMD3<Float>(-b.center.x * k, -b.min.y * k, -b.center.z * k)
+        let holder = Entity()
+        holder.addChild(e)
+        print("model \(name): size \(b.extents) scale \(k)")
+        return holder
+    }
+
     // 家具（簡略な形）。ローカル座標: 正面は -y（three.js 版と同じ）
     static func furniture(_ f: Furn) -> Entity {
         let g = Entity()
@@ -232,6 +255,10 @@ enum SceneBuilder {
         }
         switch f.cat ?? "" {
         case "sofa":
+            if let sofa = model("GlamVelvetSofa", fitWidth: w) {
+                g.addChild(sofa)
+                break
+            }
             radd(w, 0.26, d, 0.05, fabric, 0, 0.1, 0)
             radd(w, 0.42, 0.2, 0.07, fabric, 0, 0.34, d / 2 - 0.1)
             radd(0.18, 0.24, d, 0.07, fabric, -w / 2 + 0.09, 0.34, 0)
@@ -250,6 +277,12 @@ enum SceneBuilder {
             for a: Float in [-1, 1] { for b: Float in [-1, 1] { add(0.05, 0.685, 0.05, oak, a * (tw / 2 - 0.08), 0, b * (td / 2 - 0.08)) } }
             for b: Float in [-1, 1] { for a: Float in [-1, 1] {
                 let cx = a * tw / 4, cy = b * (td / 2 + 0.28)
+                if let chair = model("SheenChair", fitHeight: 0.84) {
+                    chair.position = SIMD3<Float>(cx, 0, -(cy + b * 0.05))
+                    if b < 0 { chair.orientation = simd_quatf(angle: .pi, axis: SIMD3<Float>(0, 1, 0)) }
+                    g.addChild(chair)
+                    continue
+                }
                 add(0.44, 0.04, 0.42, walnut, cx, 0.42, cy)
                 add(0.44, 0.34, 0.035, walnut, cx, 0.46, cy + b * 0.2)
                 for p: Float in [-1, 1] { for q: Float in [-1, 1] { add(0.03, 0.42, 0.03, walnut, cx + p * 0.19, 0, cy + q * 0.18) } }
@@ -266,6 +299,10 @@ enum SceneBuilder {
             add(w, 0.4, d, oak, 0, 0, 0)
             add(min(1.25, w), 0.72, 0.04, dark, 0, 0.45, 0.05)
         case "plant":
+            if let plant = model("Plant", fitHeight: max(h, 1.1)) {
+                g.addChild(plant)
+                break
+            }
             add(0.32, 0.36, 0.32, pot, 0, 0, 0)
             let leaves = ModelEntity(mesh: .generateSphere(radius: 0.33), materials: [green])
             leaves.position = SIMD3<Float>(0, 0.95, 0)
