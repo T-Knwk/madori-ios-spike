@@ -1,11 +1,12 @@
 name: testflight
 
-# TestFlight に送る。タグ tf-* を push したときだけ動く（リポジトリに書き込める人だけが開始できる）。
+# TestFlight に送る。testflight ブランチに push したときだけ動く（リポジトリに書き込める人だけが開始できる）。
+# 送りたいコミットを testflight ブランチに push する: git push origin <コミット>:testflight
 # 必要なシークレット: APPLE_TEAM_ID / ASC_ISSUER_ID / ASC_KEY_ID / ASC_KEY_P8
 # 証明書は持たず、App Store Connect の API キーによるクラウド署名を使う（キーの権限は Admin が必要）。
 on:
   push:
-    tags: ["tf-*"]
+    branches: ["testflight"]
 
 permissions:
   contents: read
