@@ -96,10 +96,10 @@ struct ViewerView: UIViewRepresentable {
 
             switch mode {
             case .floor1:
-                orbit = true; target = c; distance = 27; yaw = -0.2; pitch = 1.0
+                orbit = true; target = c; distance = 17.5; yaw = -0.35; pitch = 0.95
                 camera.camera.fieldOfViewInDegrees = 42
             case .floor2:
-                orbit = true; target = c + SIMD3<Float>(0, 2.8, 0); distance = 27; yaw = -0.2; pitch = 1.0
+                orbit = true; target = c + SIMD3<Float>(0, 2.8, 0); distance = 17.5; yaw = -0.35; pitch = 0.95
                 camera.camera.fieldOfViewInDegrees = 42
             case .exterior:
                 orbit = true; target = c + SIMD3<Float>(0, 2.6, 0); distance = 24; yaw = -0.65; pitch = 0.1
