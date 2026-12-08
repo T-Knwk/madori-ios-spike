@@ -17,6 +17,7 @@ Madori Studio の技術検証用リポジトリ。サンプルの間取り（架
 
 `Resources/models/` の家具モデルは、Khronos glTF Sample Assets のモデルを USDZ に変換し、画像を 1024px 以下に縮小したもの。
 
-- `GlamVelvetSofa.usdz`: Glam Velvet Sofa © 2021 Wayfair, LLC（CC BY 4.0）。布をグレーに固定
-- `SheenChair.usdz`: Sheen Chair © 2020 Wayfair, LLC（CC0）。布を Peacock に固定し、ラベルを除去
+- `GlamVelvetSofa.usdz`: Glam Velvet Sofa © 2021 Wayfair, LLC（CC BY 4.0）。布をグレーの単色に固定
 - `Plant.usdz`: Diffuse Transmission Plant。形状は Rico Cilliers / Poly Haven（CC0）、質感 © 2024 Darmstadt Graphics Group GmbH（CC BY 4.0）。飾りの虫を除去
+
+変換には `tools/glb_to_usdz.py`（Blender の Python モジュール）を使った。

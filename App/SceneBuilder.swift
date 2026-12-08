@@ -138,7 +138,7 @@ enum SceneBuilder {
 
         if let lv = plan.levels.first, let ldk = lv.rooms.first(where: { $0.type == "ldk" }) {
             let kit = lv.rooms.first(where: { $0.type == "kitchen" }) ?? ldk
-            scene.ldkEye = SIMD3<Float>(m(ldk.x + ldk.w - 450), 1.35, -m(ldk.y + 450))
+            scene.ldkEye = SIMD3<Float>(m(ldk.x + ldk.w - 1200), 1.35, -m(ldk.y + 700))
             scene.ldkLook = SIMD3<Float>(m(kit.x + kit.w * 0.35), 1.0, -m(kit.y + kit.h * 0.5))
             let warm = UIColor(red: 1.0, green: 0.91, blue: 0.80, alpha: 1)
             for rm in [ldk, kit] {
@@ -277,12 +277,6 @@ enum SceneBuilder {
             for a: Float in [-1, 1] { for b: Float in [-1, 1] { add(0.05, 0.685, 0.05, oak, a * (tw / 2 - 0.08), 0, b * (td / 2 - 0.08)) } }
             for b: Float in [-1, 1] { for a: Float in [-1, 1] {
                 let cx = a * tw / 4, cy = b * (td / 2 + 0.28)
-                if let chair = model("SheenChair", fitHeight: 0.84) {
-                    chair.position = SIMD3<Float>(cx, 0, -(cy + b * 0.05))
-                    if b < 0 { chair.orientation = simd_quatf(angle: .pi, axis: SIMD3<Float>(0, 1, 0)) }
-                    g.addChild(chair)
-                    continue
-                }
                 add(0.44, 0.04, 0.42, walnut, cx, 0.42, cy)
                 add(0.44, 0.34, 0.035, walnut, cx, 0.46, cy + b * 0.2)
                 for p: Float in [-1, 1] { for q: Float in [-1, 1] { add(0.03, 0.42, 0.03, walnut, cx + p * 0.19, 0, cy + q * 0.18) } }
@@ -299,7 +293,7 @@ enum SceneBuilder {
             add(w, 0.4, d, oak, 0, 0, 0)
             add(min(1.25, w), 0.72, 0.04, dark, 0, 0.45, 0.05)
         case "plant":
-            if let plant = model("Plant", fitHeight: max(h, 1.1)) {
+            if let plant = model("Plant", fitWidth: max(w, d) * 1.15) {
                 g.addChild(plant)
                 break
             }
