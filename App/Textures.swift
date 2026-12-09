@@ -20,9 +20,9 @@ enum Tex {
         return ctx.makeImage()
     }
 
-    static func texture(_ image: CGImage?) -> TextureResource? {
+    static func texture(_ image: CGImage?, raw: Bool = false) -> TextureResource? {
         guard let image else { return nil }
-        return try? TextureResource.generate(from: image, options: .init(semantic: .color))
+        return try? TextureResource.generate(from: image, options: .init(semantic: raw ? .raw : .color))
     }
 
     // フローリング。base は板の基本色（0〜1）
@@ -94,8 +94,9 @@ enum Tex {
     static func softShadow() -> CGImage? {
         image(width: 128, height: 128) { g, w, h in
             g.clear(CGRect(x: 0, y: 0, width: w, height: h))
-            g.setShadow(offset: .zero, blur: 16, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.85))
-            g.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.42)
+            // 白＋透明度で濃さを表す（不透明度の画像として使う）
+            g.setShadow(offset: .zero, blur: 16, color: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            g.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
             g.fill(CGRect(x: 30, y: 30, width: w - 60, height: h - 60))
         }
     }
@@ -105,8 +106,8 @@ enum Tex {
         image(width: 2048, height: 1024) { g, w, h in
             let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
             let colors = [
-                CGColor(srgbRed: 0.70, green: 0.68, blue: 0.62, alpha: 1),
-                CGColor(srgbRed: 0.78, green: 0.77, blue: 0.72, alpha: 1),
+                CGColor(srgbRed: 0.93, green: 0.92, blue: 0.90, alpha: 1),
+                CGColor(srgbRed: 0.90, green: 0.90, blue: 0.87, alpha: 1),
                 CGColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1),
                 CGColor(srgbRed: 0.80, green: 0.88, blue: 0.98, alpha: 1),
             ] as CFArray

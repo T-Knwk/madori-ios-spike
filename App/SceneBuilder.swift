@@ -39,11 +39,11 @@ enum SceneBuilder {
         p.baseColor = .init(tint: UIColor(red: 0.95, green: 0.95, blue: 0.94, alpha: 1))
         p.roughness = 0.95
         p.emissiveColor = .init(color: UIColor(red: 1.0, green: 0.99, blue: 0.97, alpha: 1))
-        p.emissiveIntensity = 0.22
+        p.emissiveIntensity = 0.6
         return p
     }()
     static let baseboardMat = mat(0.90, 0.89, 0.86, rough: 0.5)
-    static let shadowTex = Tex.texture(Tex.softShadow())
+    static let shadowTex = Tex.texture(Tex.softShadow(), raw: true)
     static let oakTex = Tex.texture(Tex.planks(base: (0.80, 0.66, 0.48), rows: 6))
     static let tableTop: Material = textured(oakTex, fallback: UIColor(red: 0.85, green: 0.72, blue: 0.55, alpha: 1), rough: 0.45, repeatU: 1, repeatV: 0.6)
 
@@ -51,8 +51,8 @@ enum SceneBuilder {
     static func shadowBlob(w: Float, d: Float) -> Entity? {
         guard let tex = shadowTex else { return nil }
         var u = UnlitMaterial()
-        u.color = .init(tint: .white, texture: .init(tex))
-        u.blending = .transparent(opacity: 1.0)
+        u.color = .init(tint: .black)
+        u.blending = .transparent(opacity: .init(scale: 0.5, texture: .init(tex)))
         let e = ModelEntity(mesh: .generatePlane(width: w, depth: d), materials: [u])
         e.position.y = 0.024
         return e
