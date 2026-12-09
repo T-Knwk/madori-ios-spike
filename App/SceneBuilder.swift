@@ -14,6 +14,10 @@ struct BuiltScene {
     var ldkLook = SIMD3<Float>(0, 1.0, 0)
     var walkEye = SIMD3<Float>(0, 1.5, 0)
     var walkYaw: Float = 0
+    // 歩く視点用: 階ごとの「通れない四角」(minX, minZ, maxX, maxZ)、階段室の四角、床の高さ
+    var solids: [[SIMD4<Float>]] = []
+    var stairRects: [SIMD4<Float>?] = []
+    var levelY: [Float] = []
     var topHeight: Float = 5.2
 }
 
@@ -29,7 +33,49 @@ enum SceneBuilder {
     static let woodFloor = mat(0.84, 0.73, 0.59, rough: 0.55)
     static let tileFloor = mat(0.82, 0.80, 0.77, rough: 0.35)
     static let slab = mat(0.84, 0.83, 0.80, rough: 0.95)
-    static let ceilingMat = mat(0.98, 0.98, 0.97, rough: 0.95)
+    // 天井は環境光だけだとくすむので、少しだけ自ら光らせて白さを保つ
+    static let ceilingMat: Material = {
+        var p = PhysicallyBasedMaterial()
+        p.baseColor = .init(tint: UIColor(red: 0.95, green: 0.95, blue: 0.94, alpha: 1))
+        p.roughness = 0.95
+        p.emissiveColor = .init(color: UIColor(red: 1.0, green: 0.99, blue: 0.97, alpha: 1))
+        p.emissiveIntensity = 0.6
+        return p
+    }()
+    static let baseboardMat = mat(0.90, 0.89, 0.86, rough: 0.5)
+    static let shadowTex = Tex.texture(Tex.softShadow(), raw: true)
+    static let oakTex = Tex.texture(Tex.planks(base: (0.80, 0.66, 0.48), rows: 6))
+    static let tableTop: Material = textured(oakTex, fallback: UIColor(red: 0.85, green: 0.72, blue: 0.55, alpha: 1), rough: 0.45, repeatU: 1, repeatV: 0.6)
+
+    // 家具の足元の影（縁がぼけた半透明の板）
+    static func shadowBlob(w: Float, d: Float) -> Entity? {
+        guard let tex = shadowTex else { return nil }
+        var u = UnlitMaterial()
+        u.color = .init(tint: .black)
+        u.blending = .transparent(opacity: .init(scale: 0.5, texture: .init(tex)))
+        let e = ModelEntity(mesh: .generatePlane(width: w, depth: d), materials: [u])
+        e.position.y = 0.024
+        return e
+    }
+
+    // 壁のうち、歩いて通れない部分を四角で返す（窓は通れない、ドアや開口は通れる）
+    static func solidRects(_ w: Wall) -> [SIMD4<Float>] {
+        let t = max(m(w.t), 0.1), c = m(w.c)
+        let ext: Float = w.ext ? t / 2 : 0
+        var ranges: [(Float, Float)] = []
+        var s = m(w.a) - ext
+        for sp in w.spans {
+            ranges.append((s, m(sp.s0)))
+            if sp.kind == "window" { ranges.append((m(sp.s0), m(sp.s1))) }
+            s = m(sp.s1)
+        }
+        ranges.append((s, m(w.b) + ext))
+        return ranges.filter { $0.1 - $0.0 > 0.001 }.map { r in
+            w.o == "h"
+                ? SIMD4<Float>(r.0, -c - t / 2, r.1, -c + t / 2)
+                : SIMD4<Float>(c - t / 2, -r.1, c + t / 2, -r.0)
+        }
+    }
     static let oak = mat(0.85, 0.72, 0.55, rough: 0.6)
     static let walnut = mat(0.48, 0.35, 0.25, rough: 0.55)
     static let white = mat(0.98, 0.98, 0.97, rough: 0.3)
@@ -114,8 +160,14 @@ enum SceneBuilder {
                 root.addChild(wall(w, height: (w.ext && !isTop) ? m(lv.story) : h, caps: caps))
             }
             for f in lv.furniture {
-                root.addChild(furniture(f))
+                let fe = furniture(f)
+                if f.cat != "rug", let sh = shadowBlob(w: m(f.w) + 0.3, d: m(f.d) + 0.3) { fe.addChild(sh) }
+                root.addChild(fe)
             }
+            scene.solids.append(lv.walls.flatMap { solidRects($0) })
+            scene.levelY.append(m(lv.z))
+            let stairRoom = lv.rooms.first(where: { $0.type == "stairs" }) ?? plan.levels.first?.rooms.first(where: { $0.type == "stairs" })
+            scene.stairRects.append(stairRoom.map { SIMD4<Float>(m($0.x), -m($0.y + $0.h), m($0.x + $0.w), -m($0.y)) })
             for st in lv.stairs {
                 if let rm = lv.rooms.first(where: { $0.id == st.room }) {
                     root.addChild(stairs(rm, steps: st.steps ?? 14, story: m(lv.story)))
@@ -217,6 +269,14 @@ enum SceneBuilder {
                 g.addChild(box(len, y1 - y0, thick, material, mid, cy, -c))
             } else {
                 g.addChild(box(thick, y1 - y0, len, material, c, cy, -mid))
+            }
+            // 巾木（壁の足元の細い帯）
+            if thick > 0.05, y0 < 0.001, y1 > 0.5 {
+                if horizontal {
+                    g.addChild(box(len, 0.06, thick + 0.016, baseboardMat, mid, 0.05, -c))
+                } else {
+                    g.addChild(box(thick + 0.016, 0.06, len, baseboardMat, c, 0.05, -mid))
+                }
             }
             // 俯瞰で壁の切り口が分かるよう、壁の上端に濃い色のふたを置く
             if thick > 0.05, abs(y1 - height) < 0.001 {
@@ -326,7 +386,7 @@ enum SceneBuilder {
             add(w, 0.012, d, rug, 0, 0, 0)
         case "dining":
             let tw = min(w, 1.5), td: Float = 0.85
-            add(tw, 0.035, td, oak, 0, 0.685, 0)
+            add(tw, 0.035, td, tableTop, 0, 0.685, 0)
             for a: Float in [-1, 1] { for b: Float in [-1, 1] { add(0.05, 0.685, 0.05, oak, a * (tw / 2 - 0.08), 0, b * (td / 2 - 0.08)) } }
             for b: Float in [-1, 1] { for a: Float in [-1, 1] {
                 let cx = a * tw / 4, cy = b * (td / 2 + 0.28)
