@@ -23,6 +23,18 @@ struct ContentView: View {
                         Joystick(input: walk).padding(24)
                     }
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if mode == .walk && walk.nearStairs {
+                        Button(walk.level == 0 ? "2階へ上がる" : "1階へ下りる") { walk.changeLevel?() }
+                            .font(.system(size: 17, weight: .semibold))
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 52)
+                            .background(Color.black.opacity(0.78))
+                            .foregroundColor(.white)
+                            .clipShape(Capsule())
+                            .padding(24)
+                    }
+                }
             Picker("視点", selection: $mode) {
                 ForEach(ViewMode.allCases) { m in
                     Text(m.label).tag(m)

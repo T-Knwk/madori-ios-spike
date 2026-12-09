@@ -6,6 +6,10 @@ import Combine
 // 歩く視点の入力（左下のスティック）。x=右、y=前
 final class WalkInput: ObservableObject {
     var vec = SIMD2<Float>(0, 0)
+    // 階段室の中にいるか、今いる階（0=1階）。階の移動ボタンの表示に使う
+    @Published var nearStairs = false
+    @Published var level = 0
+    var changeLevel: (() -> Void)?
 }
 
 enum ViewMode: String, CaseIterable, Identifiable {
@@ -72,15 +76,53 @@ struct ViewerView: UIViewRepresentable {
             self.walk = walk
         }
 
-        // 毎フレーム、スティックの向きに歩く（壁の当たり判定はまだない）
+        private var walkLevel = 0
+        private let bodyRadius: Float = 0.22
+
+        // 体（円）が壁に当たるか
+        private func blocked(_ x: Float, _ z: Float) -> Bool {
+            guard walkLevel < scene.solids.count else { return false }
+            for r in scene.solids[walkLevel] {
+                let nx = min(max(x, r.x), r.z), nz = min(max(z, r.y), r.w)
+                let dx = x - nx, dz = z - nz
+                if dx * dx + dz * dz < bodyRadius * bodyRadius { return true }
+            }
+            return false
+        }
+
+        // 毎フレーム: スティックの向きに歩く（壁に当たったら壁沿いに滑る）、階の高さへなめらかに移る
         private func tick(_ dt: Float) {
             guard current == .walk else { return }
+            var moved = false
             let v = walk.vec
-            guard simd_length(v) > 0.02 else { return }
-            let f = SIMD3<Float>(sin(yaw), 0, cos(yaw))
-            let r = SIMD3<Float>(-f.z, 0, f.x)
-            eye += (f * v.y + r * v.x) * 1.6 * dt
-            updateCamera()
+            if simd_length(v) > 0.02 {
+                let f = SIMD3<Float>(sin(yaw), 0, cos(yaw))
+                let r = SIMD3<Float>(-f.z, 0, f.x)
+                let d = (f * v.y + r * v.x) * 1.8 * dt
+                if !blocked(eye.x + d.x, eye.z + d.z) {
+                    eye.x += d.x; eye.z += d.z; moved = true
+                } else if !blocked(eye.x + d.x, eye.z) {
+                    eye.x += d.x; moved = true
+                } else if !blocked(eye.x, eye.z + d.z) {
+                    eye.z += d.z; moved = true
+                }
+            }
+            let ty = (walkLevel < scene.levelY.count ? scene.levelY[walkLevel] : 0) + 1.5
+            if abs(ty - eye.y) > 0.002 {
+                eye.y += (ty - eye.y) * min(1, dt * 3.5); moved = true
+            }
+            if moved { updateCamera() }
+            var inStairs = false
+            if walkLevel < scene.stairRects.count, let s = scene.stairRects[walkLevel] {
+                inStairs = eye.x > s.x - 0.15 && eye.x < s.z + 0.15 && eye.z > s.y - 0.15 && eye.z < s.w + 0.15
+            }
+            if walk.nearStairs != inStairs { walk.nearStairs = inStairs }
+        }
+
+        private func toggleLevel() {
+            guard current == .walk, scene.levelY.count > 1 else { return }
+            walkLevel = walkLevel == 0 ? 1 : 0
+            walk.level = walkLevel
         }
 
         func attach(_ view: ARView) {
@@ -97,6 +139,7 @@ struct ViewerView: UIViewRepresentable {
             anchor.addChild(sun)
 
             view.scene.addAnchor(anchor)
+            walk.changeLevel = { [weak self] in self?.toggleLevel() }
             updateSub = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in
                 self?.tick(Float(e.deltaTime))
             }
@@ -135,11 +178,12 @@ struct ViewerView: UIViewRepresentable {
                 orbit = false; eye = scene.ldkEye
                 let dir = simd_normalize(scene.ldkLook - scene.ldkEye)
                 yaw = atan2(dir.x, dir.z); pitch = asin(dir.y)
-                camera.camera.fieldOfViewInDegrees = 62
+                camera.camera.fieldOfViewInDegrees = 80
             case .walk:
                 orbit = false; eye = scene.walkEye
                 yaw = scene.walkYaw; pitch = -0.05
-                camera.camera.fieldOfViewInDegrees = 66
+                walkLevel = 0; walk.level = 0
+                camera.camera.fieldOfViewInDegrees = 96
             }
             updateCamera()
         }

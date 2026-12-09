@@ -90,6 +90,16 @@ enum Tex {
         }
     }
 
+    // 家具の足元に置く、縁のぼけた影（黒＋透明度）
+    static func softShadow() -> CGImage? {
+        image(width: 128, height: 128) { g, w, h in
+            g.clear(CGRect(x: 0, y: 0, width: w, height: h))
+            g.setShadow(offset: .zero, blur: 16, color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.85))
+            g.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.42)
+            g.fill(CGRect(x: 30, y: 30, width: w - 60, height: h - 60))
+        }
+    }
+
     // 環境光用の空（正距円筒図法、上が天頂）
     static func sky() -> CGImage? {
         image(width: 2048, height: 1024) { g, w, h in
