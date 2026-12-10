@@ -51,6 +51,7 @@ struct ViewerView: UIViewRepresentable {
                     view.environment.background = .skybox(env)
                     view.environment.lighting.resource = env
                     view.environment.lighting.intensityExponent = 0.6
+                    context.coordinator.ambientLoaded()
                 }
             }
         }
@@ -79,6 +80,12 @@ struct ViewerView: UIViewRepresentable {
         private let plan: Plan3D
         private var bakedLevels: [Entity] = []
         private var bakedCeilings: [Entity] = []
+        private weak var arView: ARView?
+
+        // 焼き込みの面と明るさが揃うよう、焼き込みありのときは環境光を弱める
+        private func syncAmbient() {
+            arView?.environment.lighting.intensityExponent = (walk.bakeReady && walk.bakeOn) ? 0.0 : 0.6
+        }
 
         init(plan: Plan3D, walk: WalkInput) {
             scene = SceneBuilder.build(plan)
@@ -104,14 +111,18 @@ struct ViewerView: UIViewRepresentable {
                     self.walk.bakeText = String(format: "光の計算 %.1f秒・%d万マス", sec, texels / 10000)
                     self.walk.bakeReady = true
                     self.walk.bakeOn = true
+                    self.syncAmbient()
                 }
             }
         }
+
+        func ambientLoaded() { syncAmbient() }
 
         private func toggleBake() {
             guard walk.bakeReady else { return }
             walk.bakeOn.toggle()
             for e in bakedLevels + bakedCeilings { e.isEnabled = walk.bakeOn }
+            syncAmbient()
         }
 
         private var walkLevel = 0
@@ -164,6 +175,7 @@ struct ViewerView: UIViewRepresentable {
         }
 
         func attach(_ view: ARView) {
+            arView = view
             let anchor = AnchorEntity(world: .zero)
             anchor.addChild(scene.root)
             anchor.addChild(camera)

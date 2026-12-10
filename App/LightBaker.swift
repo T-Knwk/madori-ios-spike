@@ -37,7 +37,7 @@ final class LightBaker {
     private let samples = 96        // 跳ね返ってくる光を測る光線の本数
     private let sunSamples = 8      // 太陽が見えるかを測る光線の本数
     private let toSun = simd_normalize(SIMD3<Float>(-7, 13, 10))
-    private let sunI = SIMD3<Float>(3.4, 3.2, 2.9)
+    private let sunI = SIMD3<Float>(6.2, 5.8, 5.1)
 
     init(plan: Plan3D) {
         let m = SceneBuilder.m
@@ -280,8 +280,8 @@ final class LightBaker {
     // 光の量を画面の明るさに直す（明るいところを飽和させすぎない）
     @inline(__always)
     private func tone(_ x: Float) -> Float {
-        let v = max(x, 0) * 7
-        return pow(min(v / (1 + v) * 1.1, 1), 1 / 2.2)
+        let v = max(x, 0) * 4.5
+        return pow(min(v / (1 + v) * 1.12, 1), 1 / 2.2)
     }
 
     private func lightImage(_ s: BakeSurface, tint: SIMD3<Float>) -> CGImage? {
