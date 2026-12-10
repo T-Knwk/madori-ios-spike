@@ -34,7 +34,8 @@ final class LightBaker {
 
     // 1m あたりのマス目の数、1 マスあたりの光線の本数
     private let texelsPerMeter: Float = 10
-    private let samples = 24
+    private let samples = 96        // 跳ね返ってくる光を測る光線の本数
+    private let sunSamples = 8      // 太陽が見えるかを測る光線の本数
     private let toSun = simd_normalize(SIMD3<Float>(-7, 13, 10))
     private let sunI = SIMD3<Float>(3.4, 3.2, 2.9)
 
@@ -194,26 +195,24 @@ final class LightBaker {
         return b1 * (r * cos(phi)) + b2 * (r * sin(phi)) + n * (1 - r2).squareRoot()
     }
 
-    // 点 p（向き n）に届く光の量。depth は跳ね返りの回数
-    private func irradiance(_ bx: UnsafeBufferPointer<BakeBox>, _ p: SIMD3<Float>, _ n: SIMD3<Float>, _ depth: Int, _ rng: inout Rng) -> SIMD3<Float> {
-        var total = SIMD3<Float>(0, 0, 0)
+    // 点 p（向き n）に太陽から直接届く光
+    @inline(__always)
+    private func sunAt(_ bx: UnsafeBufferPointer<BakeBox>, _ p: SIMD3<Float>, _ n: SIMD3<Float>, _ rng: inout Rng) -> SIMD3<Float> {
         let cosSun = simd_dot(n, toSun)
-        if cosSun > 0 {
-            // 太陽の向きを少し散らして、影の縁をぼかす
-            let jitter = SIMD3<Float>(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5) * 0.035
-            if !occluded(bx, p + n * 0.002, simd_normalize(toSun + jitter)) { total += sunI * cosSun }
-        }
-        if depth >= 2 {
-            return total + SIMD3<Float>(0.10, 0.10, 0.10)
-        }
+        if cosSun <= 0 { return SIMD3<Float>(0, 0, 0) }
+        // 太陽の向きを少し散らして、影の縁をぼかす
+        let jitter = SIMD3<Float>(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5) * 0.035
+        return occluded(bx, p + n * 0.002, simd_normalize(toSun + jitter)) ? SIMD3<Float>(0, 0, 0) : sunI * cosSun
+    }
+
+    // 点 p（向き n）に、空や他の面から跳ね返って届く光。depth は跳ね返りの回数
+    private func bounced(_ bx: UnsafeBufferPointer<BakeBox>, _ p: SIMD3<Float>, _ n: SIMD3<Float>, _ depth: Int, _ rng: inout Rng) -> SIMD3<Float> {
+        if depth >= 2 { return SIMD3<Float>(0.10, 0.10, 0.10) }
         let d = cosine(n, &rng)
         let (bi, t, bn) = hit(bx, p + n * 0.002, d, 1e6)
-        if bi < 0 {
-            total += sky(d)
-        } else {
-            total += bx[bi].albedo * irradiance(bx, p + n * 0.002 + d * t, bn, depth + 1, &rng)
-        }
-        return total
+        if bi < 0 { return sky(d) }
+        let q = p + n * 0.002 + d * t
+        return bx[bi].albedo * (sunAt(bx, q, bn, &rng) + bounced(bx, q, bn, depth + 1, &rng))
     }
 
     // すべての面を計算する（重い。メインスレッド以外で呼ぶ）
@@ -231,18 +230,24 @@ final class LightBaker {
                 // 端のマスが隣の壁の中に入らないよう、少し内側で測る
                 let mu = min(0.07, lu * 0.25) / lu, mv = min(0.07, lv * 0.25) / lv
                 var px = [SIMD3<Float>](repeating: SIMD3<Float>(0, 0, 0), count: s.nx * s.ny)
+                var direct = px
                 for j in 0..<s.ny {
                     for i in 0..<s.nx {
                         let fu = min(max((Float(i) + 0.5) / Float(s.nx), mu), 1 - mu)
                         let fv = min(max((Float(j) + 0.5) / Float(s.ny), mv), 1 - mv)
                         let p = s.o + s.u * fu + s.v * fv
                         var acc = SIMD3<Float>(0, 0, 0)
-                        for _ in 0..<self.samples { acc += self.irradiance(bx, p, n, 0, &rng) }
+                        for _ in 0..<self.samples { acc += self.bounced(bx, p, n, 0, &rng) }
                         px[j * s.nx + i] = acc / Float(self.samples)
+                        var sun = SIMD3<Float>(0, 0, 0)
+                        for _ in 0..<self.sunSamples { sun += self.sunAt(bx, p, n, &rng) }
+                        direct[j * s.nx + i] = sun / Float(self.sunSamples)
                     }
                 }
-                // ざらつきを抑えるため、3×3 でならす
+                // 跳ね返りの光はざらつくので、3×3 で 2 回ならす（太陽の直射はならさず、影の縁を保つ）
                 var out = px
+                for pass in 0..<2 {
+                if pass == 1 { px = out }
                 for j in 0..<s.ny {
                     for i in 0..<s.nx {
                         var a = SIMD3<Float>(0, 0, 0)
@@ -260,6 +265,8 @@ final class LightBaker {
                         out[j * s.nx + i] = a / c
                     }
                 }
+                }
+                for k in 0..<out.count { out[k] += direct[k] }
                 results[si] = out
             }
         }
@@ -273,8 +280,8 @@ final class LightBaker {
     // 光の量を画面の明るさに直す（明るいところを飽和させすぎない）
     @inline(__always)
     private func tone(_ x: Float) -> Float {
-        let v = max(x, 0) * 2.2
-        return pow(min(v / (1 + v) * 1.25, 1), 1 / 2.2)
+        let v = max(x, 0) * 7
+        return pow(min(v / (1 + v) * 1.1, 1), 1 / 2.2)
     }
 
     private func lightImage(_ s: BakeSurface, tint: SIMD3<Float>) -> CGImage? {
