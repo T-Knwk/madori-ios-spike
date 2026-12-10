@@ -10,6 +10,11 @@ final class WalkInput: ObservableObject {
     @Published var nearStairs = false
     @Published var level = 0
     var changeLevel: (() -> Void)?
+    // 光の計算（焼き込み）の状態と、あり／なしの切替
+    @Published var bakeText = "光を計算中…"
+    @Published var bakeReady = false
+    @Published var bakeOn = true
+    var toggleBake: (() -> Void)?
 }
 
 enum ViewMode: String, CaseIterable, Identifiable {
@@ -71,9 +76,42 @@ struct ViewerView: UIViewRepresentable {
         private let walk: WalkInput
         private var updateSub: Cancellable?
 
+        private let plan: Plan3D
+        private var bakedLevels: [Entity] = []
+        private var bakedCeilings: [Entity] = []
+
         init(plan: Plan3D, walk: WalkInput) {
             scene = SceneBuilder.build(plan)
             self.walk = walk
+            self.plan = plan
+        }
+
+        // 光の回り込みを裏で計算し、終わったら床・壁・天井に貼る
+        private func startBake() {
+            let baker = LightBaker(plan: plan)
+            let texels = baker.texelCount
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let t0 = Date()
+                baker.bake()
+                let sec = Date().timeIntervalSince(t0)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    let made = baker.buildOverlays()
+                    self.bakedLevels = made.levels
+                    self.bakedCeilings = made.ceilings
+                    for (i, e) in made.levels.enumerated() where i < self.scene.levels.count { self.scene.levels[i].addChild(e) }
+                    for (i, e) in made.ceilings.enumerated() where i < self.scene.ceilings.count { self.scene.ceilings[i].addChild(e) }
+                    self.walk.bakeText = String(format: "光の計算 %.1f秒・%d万マス", sec, texels / 10000)
+                    self.walk.bakeReady = true
+                    self.walk.bakeOn = true
+                }
+            }
+        }
+
+        private func toggleBake() {
+            guard walk.bakeReady else { return }
+            walk.bakeOn.toggle()
+            for e in bakedLevels + bakedCeilings { e.isEnabled = walk.bakeOn }
         }
 
         private var walkLevel = 0
@@ -140,6 +178,8 @@ struct ViewerView: UIViewRepresentable {
 
             view.scene.addAnchor(anchor)
             walk.changeLevel = { [weak self] in self?.toggleLevel() }
+            walk.toggleBake = { [weak self] in self?.toggleBake() }
+            startBake()
             updateSub = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] e in
                 self?.tick(Float(e.deltaTime))
             }

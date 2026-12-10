@@ -54,7 +54,7 @@ enum SceneBuilder {
         u.color = .init(tint: .black)
         u.blending = .transparent(opacity: .init(scale: 0.5, texture: .init(tex)))
         let e = ModelEntity(mesh: .generatePlane(width: w, depth: d), materials: [u])
-        e.position.y = 0.024
+        e.position.y = 0.027
         return e
     }
 
@@ -184,7 +184,8 @@ enum SceneBuilder {
         if let top = plan.levels.last {
             let y = m(top.z + top.ceil)
             scene.topHeight = y + 0.5
-            scene.roof.addChild(box(bx1 - bx0 + 0.16, 0.25, by1 - by0 + 0.16, wallMat, cx, y + 0.125, cz))
+            // 天井の板と面が重なるとちらつくので、屋根まわりは少し上に離す
+            scene.roof.addChild(box(bx1 - bx0 + 0.16, 0.25, by1 - by0 + 0.16, wallMat, cx, y + 0.125 + 0.04, cz))
             scene.roof.addChild(box(bx1 - bx0 + 0.6, 0.18, by1 - by0 + 0.6, roofMat, cx, y + 0.34, cz))
         }
         scene.root.addChild(scene.roof)
