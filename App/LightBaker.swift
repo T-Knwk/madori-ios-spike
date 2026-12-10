@@ -25,6 +25,9 @@ struct BakeSurface {
     var nx = 2
     var ny = 2
     var pixels: [SIMD3<Float>] = []
+    // 面のうち実際に貼る範囲（u0, u1, v0, v1。0〜1）。空なら全面。
+    // 壁は開口で分かれていても 1 枚の画像を共有し、継ぎ目で明るさが変わらないようにする
+    var quads: [SIMD4<Float>] = []
 }
 
 final class LightBaker {
@@ -34,7 +37,7 @@ final class LightBaker {
 
     // 1m あたりのマス目の数、1 マスあたりの光線の本数
     private let texelsPerMeter: Float = 10
-    private let samples = 96        // 跳ね返ってくる光を測る光線の本数
+    private let samples = 192       // 跳ね返ってくる光を測る光線の本数
     private let sunSamples = 8      // 太陽が見えるかを測る光線の本数
     private let toSun = simd_normalize(SIMD3<Float>(-7, 13, 10))
     private let sunI = SIMD3<Float>(6.2, 5.8, 5.1)
@@ -94,18 +97,28 @@ final class LightBaker {
                 }
                 pieces.append((s, m(w.b) + ext, 0, height))
                 let e: Float = 0.003
+                let a0 = m(w.a) - ext, b0 = m(w.b) + ext
+                let len = b0 - a0
+                guard len > 0.05, height > 0.05 else { continue }
+                // 壁の表と裏。それぞれ壁 1 枚ぶんの画像を持ち、開口で分かれた各部分はその一部を貼る
+                var front = w.o == "h"
+                    ? BakeSurface(o: SIMD3<Float>(a0, y, -c + t / 2 + e), u: SIMD3<Float>(len, 0, 0), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)   // 南の面
+                    : BakeSurface(o: SIMD3<Float>(c + t / 2 + e, y, -a0), u: SIMD3<Float>(0, 0, -len), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)  // 東の面
+                var back = w.o == "h"
+                    ? BakeSurface(o: SIMD3<Float>(b0, y, -c - t / 2 - e), u: SIMD3<Float>(-len, 0, 0), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)  // 北の面
+                    : BakeSurface(o: SIMD3<Float>(c - t / 2 - e, y, -b0), u: SIMD3<Float>(0, 0, len), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)   // 西の面
                 for (s0, s1, y0, y1) in pieces where s1 - s0 > 0.02 && y1 - y0 > 0.02 {
                     if w.o == "h" {
                         boxes.append(BakeBox(lo: SIMD3<Float>(s0, y + y0, -c - t / 2), hi: SIMD3<Float>(s1, y + y1, -c + t / 2), albedo: wallA))
-                        // 南の面（+z 向き）と北の面（-z 向き）
-                        surfaces.append(BakeSurface(o: SIMD3<Float>(s0, y + y0, -c + t / 2 + e), u: SIMD3<Float>(s1 - s0, 0, 0), v: SIMD3<Float>(0, y1 - y0, 0), albedo: wallA, level: idx))
-                        surfaces.append(BakeSurface(o: SIMD3<Float>(s1, y + y0, -c - t / 2 - e), u: SIMD3<Float>(s0 - s1, 0, 0), v: SIMD3<Float>(0, y1 - y0, 0), albedo: wallA, level: idx))
                     } else {
                         boxes.append(BakeBox(lo: SIMD3<Float>(c - t / 2, y + y0, -s1), hi: SIMD3<Float>(c + t / 2, y + y1, -s0), albedo: wallA))
-                        // 東の面（+x 向き）と西の面（-x 向き）
-                        surfaces.append(BakeSurface(o: SIMD3<Float>(c + t / 2 + e, y + y0, -s0), u: SIMD3<Float>(0, 0, -(s1 - s0)), v: SIMD3<Float>(0, y1 - y0, 0), albedo: wallA, level: idx))
-                        surfaces.append(BakeSurface(o: SIMD3<Float>(c - t / 2 - e, y + y0, -s1), u: SIMD3<Float>(0, 0, s1 - s0), v: SIMD3<Float>(0, y1 - y0, 0), albedo: wallA, level: idx))
                     }
+                    front.quads.append(SIMD4<Float>((s0 - a0) / len, (s1 - a0) / len, y0 / height, y1 / height))
+                    back.quads.append(SIMD4<Float>((b0 - s1) / len, (b0 - s0) / len, y0 / height, y1 / height))
+                }
+                if !front.quads.isEmpty {
+                    surfaces.append(front)
+                    surfaces.append(back)
                 }
             }
 
@@ -124,7 +137,7 @@ final class LightBaker {
         }
 
         for i in surfaces.indices {
-            surfaces[i].nx = min(max(Int((simd_length(surfaces[i].u) * texelsPerMeter).rounded(.up)), 2), 128)
+            surfaces[i].nx = min(max(Int((simd_length(surfaces[i].u) * texelsPerMeter).rounded(.up)), 2), 256)
             surfaces[i].ny = min(max(Int((simd_length(surfaces[i].v) * texelsPerMeter).rounded(.up)), 2), 128)
         }
     }
@@ -339,10 +352,21 @@ final class LightBaker {
             guard let image, let tex = try? TextureResource.generate(from: image, options: .init(semantic: .color)) else { continue }
             var mat = UnlitMaterial()
             mat.color = .init(tint: .white, texture: .init(tex))
+            var pos: [SIMD3<Float>] = []
+            var uvs: [SIMD2<Float>] = []
+            var idx: [UInt32] = []
+            for q in (s.quads.isEmpty ? [SIMD4<Float>(0, 1, 0, 1)] : s.quads) {
+                let b = UInt32(pos.count)
+                for (fu, fv) in [(q.x, q.z), (q.y, q.z), (q.y, q.w), (q.x, q.w)] {
+                    pos.append(s.o + s.u * fu + s.v * fv)
+                    uvs.append(SIMD2<Float>(fu, fv))
+                }
+                idx += [b, b + 1, b + 2, b, b + 2, b + 3]
+            }
             var d = MeshDescriptor(name: "baked")
-            d.positions = MeshBuffers.Positions([s.o, s.o + s.u, s.o + s.u + s.v, s.o + s.v])
-            d.textureCoordinates = MeshBuffers.TextureCoordinates([SIMD2<Float>(0, 0), SIMD2<Float>(1, 0), SIMD2<Float>(1, 1), SIMD2<Float>(0, 1)])
-            d.primitives = .triangles([0, 1, 2, 0, 2, 3])
+            d.positions = MeshBuffers.Positions(pos)
+            d.textureCoordinates = MeshBuffers.TextureCoordinates(uvs)
+            d.primitives = .triangles(idx)
             guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
             let e = ModelEntity(mesh: mesh, materials: [mat])
             (s.isCeiling ? ceilings : levels)[s.level].addChild(e)
