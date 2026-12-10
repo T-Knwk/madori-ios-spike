@@ -23,6 +23,20 @@ struct ContentView: View {
                         Joystick(input: walk).padding(24)
                     }
                 }
+                .overlay(alignment: .topLeading) {
+                    Button { walk.toggleBake?() } label: {
+                        Text(walk.bakeReady ? (walk.bakeOn ? walk.bakeText + "（あり）" : "光の計算（なし）") : walk.bakeText)
+                            .font(.system(size: 13, weight: .medium))
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .background(Color.black.opacity(0.6))
+                            .foregroundColor(.white)
+                            .clipShape(Capsule())
+                    }
+                    .padding(.leading, 16)
+                    .padding(.top, 8)
+                    .accessibilityHint("押すと、光の計算のあり・なしを切り替えます")
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if mode == .walk && walk.nearStairs {
                         Button(walk.level == 0 ? "2階へ上がる" : "1階へ下りる") { walk.changeLevel?() }

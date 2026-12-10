@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build-and-shoot:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
           mkdir -p shots
           for v in floor1 floor2 exterior ldk walk; do
             xcrun simctl launch "$UDID" com.tknwk.madorispike -view "$v"
-            sleep 15
+            sleep 50
             xcrun simctl io "$UDID" screenshot "shots/$v.png"
             xcrun simctl terminate "$UDID" com.tknwk.madorispike || true
           done

@@ -24,3 +24,5 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
+        # 光の計算が重いので、デバッグビルドでも最適化する
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
