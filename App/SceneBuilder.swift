@@ -54,7 +54,7 @@ enum SceneBuilder {
         u.color = .init(tint: .black)
         u.blending = .transparent(opacity: .init(scale: 0.5, texture: .init(tex)))
         let e = ModelEntity(mesh: .generatePlane(width: w, depth: d), materials: [u])
-        e.position.y = 0.027
+        e.position.y = 0.031
         return e
     }
 

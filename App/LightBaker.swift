@@ -33,11 +33,14 @@ struct BakeSurface {
 final class LightBaker {
     private(set) var surfaces: [BakeSurface] = []
     private var boxes: [BakeBox] = []
+    // 部屋の天井の照明（位置）。窓のない部屋が真っ暗にならないようにする
+    private var lamps: [SIMD3<Float>] = []
+    private let lampI = SIMD3<Float>(1.7, 1.5, 1.25)
     let levelY: [Float]
 
     // 1m あたりのマス目の数、1 マスあたりの光線の本数
     private let texelsPerMeter: Float = 10
-    private let samples = 192       // 跳ね返ってくる光を測る光線の本数
+    private let samples = 144       // 跳ね返ってくる光を測る光線の本数
     private let sunSamples = 8      // 太陽が見えるかを測る光線の本数
     private let toSun = simd_normalize(SIMD3<Float>(-7, 13, 10))
     private let sunI = SIMD3<Float>(6.2, 5.8, 5.1)
@@ -69,8 +72,14 @@ final class LightBaker {
                 let fa = wet ? tileA : woodA
                 boxes.append(BakeBox(lo: SIMD3<Float>(x0, y - 0.2, zN), hi: SIMD3<Float>(x1, y + 0.02, zS), albedo: fa))
                 boxes.append(BakeBox(lo: SIMD3<Float>(x0, y + h, zN), hi: SIMD3<Float>(x1, y + h + 0.02, zS), albedo: ceilA))
+                let ln = max(1, Int((m(rm.w) / 2.6).rounded())), lm = max(1, Int((m(rm.h) / 2.6).rounded()))
+                for li in 0..<ln {
+                    for lj in 0..<lm {
+                        lamps.append(SIMD3<Float>(x0 + (x1 - x0) * (Float(li) + 0.5) / Float(ln), y + h - 0.15, zS + (zN - zS) * (Float(lj) + 0.5) / Float(lm)))
+                    }
+                }
                 // 床（上向き）: 南西の角から、東へ u、北へ v
-                surfaces.append(BakeSurface(o: SIMD3<Float>(x0, y + 0.023, zS), u: SIMD3<Float>(x1 - x0, 0, 0), v: SIMD3<Float>(0, 0, zN - zS),
+                surfaces.append(BakeSurface(o: SIMD3<Float>(x0, y + 0.026, zS), u: SIMD3<Float>(x1 - x0, 0, 0), v: SIMD3<Float>(0, 0, zN - zS),
                                             albedo: fa, level: idx, floorKind: wet ? 2 : 1))
                 // 天井（下向き）: 北西の角から、東へ u、南へ v
                 surfaces.append(BakeSurface(o: SIMD3<Float>(x0, y + h - 0.003, zN), u: SIMD3<Float>(x1 - x0, 0, 0), v: SIMD3<Float>(0, 0, zS - zN),
@@ -96,29 +105,55 @@ final class LightBaker {
                     s = b
                 }
                 pieces.append((s, m(w.b) + ext, 0, height))
-                let e: Float = 0.003
+                let e: Float = 0.006
                 let a0 = m(w.a) - ext, b0 = m(w.b) + ext
-                let len = b0 - a0
-                guard len > 0.05, height > 0.05 else { continue }
-                // 壁の表と裏。それぞれ壁 1 枚ぶんの画像を持ち、開口で分かれた各部分はその一部を貼る
-                var front = w.o == "h"
-                    ? BakeSurface(o: SIMD3<Float>(a0, y, -c + t / 2 + e), u: SIMD3<Float>(len, 0, 0), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)   // 南の面
-                    : BakeSurface(o: SIMD3<Float>(c + t / 2 + e, y, -a0), u: SIMD3<Float>(0, 0, -len), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)  // 東の面
-                var back = w.o == "h"
-                    ? BakeSurface(o: SIMD3<Float>(b0, y, -c - t / 2 - e), u: SIMD3<Float>(-len, 0, 0), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)  // 北の面
-                    : BakeSurface(o: SIMD3<Float>(c - t / 2 - e, y, -b0), u: SIMD3<Float>(0, 0, len), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)   // 西の面
-                for (s0, s1, y0, y1) in pieces where s1 - s0 > 0.02 && y1 - y0 > 0.02 {
+                guard b0 - a0 > 0.05, height > 0.05 else { continue }
+                let solid = pieces.filter { $0.1 - $0.0 > 0.02 && $0.3 - $0.2 > 0.02 }
+                for (s0, s1, y0, y1) in solid {
                     if w.o == "h" {
                         boxes.append(BakeBox(lo: SIMD3<Float>(s0, y + y0, -c - t / 2), hi: SIMD3<Float>(s1, y + y1, -c + t / 2), albedo: wallA))
                     } else {
                         boxes.append(BakeBox(lo: SIMD3<Float>(c - t / 2, y + y0, -s1), hi: SIMD3<Float>(c + t / 2, y + y1, -s0), albedo: wallA))
                     }
-                    front.quads.append(SIMD4<Float>((s0 - a0) / len, (s1 - a0) / len, y0 / height, y1 / height))
-                    back.quads.append(SIMD4<Float>((b0 - s1) / len, (b0 - s0) / len, y0 / height, y1 / height))
                 }
-                if !front.quads.isEmpty {
-                    surfaces.append(front)
-                    surfaces.append(back)
+                // 直交する壁が突き当たる位置で、壁の面を区切る。
+                // 区切らないと、隣の部屋の明るさが角からにじんで見える
+                var cutsFront: [Float] = [], cutsBack: [Float] = []
+                for w2 in lv.walls where w2.o != w.o {
+                    let p = m(w2.c), lo2 = m(w2.a), hi2 = m(w2.b)
+                    guard p > a0 + 0.05, p < b0 - 0.05 else { continue }
+                    if w.o == "h" {
+                        if lo2 < c - 0.05 && hi2 > c - 0.2 { cutsFront.append(p) }   // 南側から突き当たる
+                        if hi2 > c + 0.05 && lo2 < c + 0.2 { cutsBack.append(p) }    // 北側から
+                    } else {
+                        if hi2 > c + 0.05 && lo2 < c + 0.2 { cutsFront.append(p) }   // 東側から
+                        if lo2 < c - 0.05 && hi2 > c - 0.2 { cutsBack.append(p) }    // 西側から
+                    }
+                }
+                for (isFront, cuts) in [(true, cutsFront), (false, cutsBack)] {
+                    let bounds = [a0] + cuts.sorted() + [b0]
+                    for k in 0..<(bounds.count - 1) {
+                        let p = bounds[k], q = bounds[k + 1], len = q - p
+                        guard len > 0.05 else { continue }
+                        var surf: BakeSurface
+                        if w.o == "h" {
+                            surf = isFront
+                                ? BakeSurface(o: SIMD3<Float>(p, y, -c + t / 2 + e), u: SIMD3<Float>(len, 0, 0), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)   // 南の面
+                                : BakeSurface(o: SIMD3<Float>(q, y, -c - t / 2 - e), u: SIMD3<Float>(-len, 0, 0), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)  // 北の面
+                        } else {
+                            surf = isFront
+                                ? BakeSurface(o: SIMD3<Float>(c + t / 2 + e, y, -p), u: SIMD3<Float>(0, 0, -len), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)  // 東の面
+                                : BakeSurface(o: SIMD3<Float>(c - t / 2 - e, y, -q), u: SIMD3<Float>(0, 0, len), v: SIMD3<Float>(0, height, 0), albedo: wallA, level: idx)   // 西の面
+                        }
+                        for (s0, s1, y0, y1) in solid {
+                            let c0 = max(s0, p), c1 = min(s1, q)
+                            guard c1 - c0 > 0.02 else { continue }
+                            surf.quads.append(isFront
+                                ? SIMD4<Float>((c0 - p) / len, (c1 - p) / len, y0 / height, y1 / height)
+                                : SIMD4<Float>((q - c1) / len, (q - c0) / len, y0 / height, y1 / height))
+                        }
+                        if !surf.quads.isEmpty { surfaces.append(surf) }
+                    }
                 }
             }
 
@@ -211,11 +246,31 @@ final class LightBaker {
     // 点 p（向き n）に太陽から直接届く光
     @inline(__always)
     private func sunAt(_ bx: UnsafeBufferPointer<BakeBox>, _ p: SIMD3<Float>, _ n: SIMD3<Float>, _ rng: inout Rng) -> SIMD3<Float> {
+        var total = SIMD3<Float>(0, 0, 0)
         let cosSun = simd_dot(n, toSun)
-        if cosSun <= 0 { return SIMD3<Float>(0, 0, 0) }
-        // 太陽の向きを少し散らして、影の縁をぼかす
-        let jitter = SIMD3<Float>(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5) * 0.035
-        return occluded(bx, p + n * 0.002, simd_normalize(toSun + jitter)) ? SIMD3<Float>(0, 0, 0) : sunI * cosSun
+        if cosSun > 0 {
+            // 太陽の向きを少し散らして、影の縁をぼかす
+            let jitter = SIMD3<Float>(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5) * 0.035
+            if !occluded(bx, p + n * 0.002, simd_normalize(toSun + jitter)) { total += sunI * cosSun }
+        }
+        // 近くの照明から 1 つを無作為に選んで測る（全部測ると重いので、選んだ分だけ重みを掛ける）
+        var near = 0
+        var pick = -1
+        for i in 0..<lamps.count where simd_length_squared(lamps[i] - p) < 20 {
+            near += 1
+            if rng.next() * Float(near) < 1 { pick = i }
+        }
+        if pick >= 0 {
+            let to = lamps[pick] - p
+            let d2 = max(simd_length_squared(to), 0.09), dist = d2.squareRoot()
+            let dir = to / dist
+            let cosL = simd_dot(n, dir)
+            if cosL > 0 {
+                let (bi, _, _) = hit(bx, p + n * 0.002, dir, dist - 0.01)
+                if bi < 0 { total += lampI * (cosL / d2) * Float(near) }
+            }
+        }
+        return total
     }
 
     // 点 p（向き n）に、空や他の面から跳ね返って届く光。depth は跳ね返りの回数
@@ -279,7 +334,26 @@ final class LightBaker {
                     }
                 }
                 }
-                for k in 0..<out.count { out[k] += direct[k] }
+                // 直射は 1 回だけ軽くならして、影の縁の階段状のギザギザを抑える
+                var soft = direct
+                for j in 0..<s.ny {
+                    for i in 0..<s.nx {
+                        var a = SIMD3<Float>(0, 0, 0)
+                        var c: Float = 0
+                        for dj in -1...1 {
+                            for di in -1...1 {
+                                let ii = i + di, jj = j + dj
+                                if ii >= 0, jj >= 0, ii < s.nx, jj < s.ny {
+                                    let wgt: Float = (di == 0 && dj == 0) ? 4 : ((di == 0 || dj == 0) ? 2 : 1)
+                                    a += direct[jj * s.nx + ii] * wgt
+                                    c += wgt
+                                }
+                            }
+                        }
+                        soft[j * s.nx + i] = a / c
+                    }
+                }
+                for k in 0..<out.count { out[k] += soft[k] }
                 results[si] = out
             }
         }
