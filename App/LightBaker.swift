@@ -35,7 +35,7 @@ final class LightBaker {
     private var boxes: [BakeBox] = []
     // 部屋の天井の照明（位置）。窓のない部屋が真っ暗にならないようにする
     private var lamps: [SIMD3<Float>] = []
-    private let lampI = SIMD3<Float>(1.7, 1.5, 1.25)
+    private let lampI = SIMD3<Float>(0.95, 0.85, 0.70)
     let levelY: [Float]
 
     // 1m あたりのマス目の数、1 マスあたりの光線の本数
@@ -262,7 +262,8 @@ final class LightBaker {
         }
         if pick >= 0 {
             let to = lamps[pick] - p
-            let d2 = max(simd_length_squared(to), 0.09), dist = d2.squareRoot()
+            let dist = simd_length(to)
+            let d2 = max(dist * dist, 0.6)   // 照明のすぐ近くだけが極端に明るくならないようにする
             let dir = to / dist
             let cosL = simd_dot(n, dir)
             if cosL > 0 {
