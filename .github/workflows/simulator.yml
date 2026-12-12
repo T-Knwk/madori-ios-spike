@@ -51,7 +51,7 @@ jobs:
           mkdir -p shots
           for v in floor1 floor2 exterior ldk walk; do
             xcrun simctl launch "$UDID" com.tknwk.madorispike -view "$v"
-            sleep 50
+            sleep 70
             xcrun simctl io "$UDID" screenshot "shots/$v.png"
             xcrun simctl terminate "$UDID" com.tknwk.madorispike || true
           done

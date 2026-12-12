@@ -50,7 +50,7 @@ struct ViewerView: UIViewRepresentable {
                 if let img = Tex.sky(), let env = try? await EnvironmentResource(equirectangular: img) {
                     view.environment.background = .skybox(env)
                     view.environment.lighting.resource = env
-                    view.environment.lighting.intensityExponent = 0.6
+                    view.environment.lighting.intensityExponent = -0.2
                     context.coordinator.ambientLoaded()
                 }
             }
@@ -84,7 +84,25 @@ struct ViewerView: UIViewRepresentable {
 
         // 焼き込みの面と明るさが揃うよう、焼き込みありのときは環境光を弱める
         private func syncAmbient() {
-            arView?.environment.lighting.intensityExponent = (walk.bakeReady && walk.bakeOn) ? 0.0 : 0.6
+            arView?.environment.lighting.intensityExponent = bakeShown ? 0.0 : -0.2
+        }
+
+        // 俯瞰（1階・2階）では焼き込みを使わない。天井がある前提の陰が、天井を外した絵では不自然に見えるため
+        private var bakeShown: Bool {
+            walk.bakeReady && walk.bakeOn && current != .floor1 && current != .floor2
+        }
+
+        // 焼き込みの面の表示を、今の視点と切替の状態に合わせる。
+        // 天井は、元の板と重なるとちらつくので、焼き込みを見せる間は元の板を隠す
+        private func syncBake() {
+            let on = bakeShown
+            for e in bakedLevels + bakedCeilings { e.isEnabled = on }
+            for (i, ce) in scene.ceilings.enumerated() {
+                for child in ce.children where !(i < bakedCeilings.count && child === bakedCeilings[i]) {
+                    child.isEnabled = !(on && i < bakedCeilings.count)
+                }
+            }
+            syncAmbient()
         }
 
         init(plan: Plan3D, walk: WalkInput) {
@@ -111,7 +129,7 @@ struct ViewerView: UIViewRepresentable {
                     self.walk.bakeText = String(format: "光の計算 %.1f秒・%d万マス", sec, texels / 10000)
                     self.walk.bakeReady = true
                     self.walk.bakeOn = true
-                    self.syncAmbient()
+                    self.syncBake()
                 }
             }
         }
@@ -121,8 +139,7 @@ struct ViewerView: UIViewRepresentable {
         private func toggleBake() {
             guard walk.bakeReady else { return }
             walk.bakeOn.toggle()
-            for e in bakedLevels + bakedCeilings { e.isEnabled = walk.bakeOn }
-            syncAmbient()
+            syncBake()
         }
 
         private var walkLevel = 0
@@ -202,6 +219,7 @@ struct ViewerView: UIViewRepresentable {
         func apply(_ mode: ViewMode) {
             guard mode != current else { return }
             current = mode
+            syncBake()
             let c = scene.center
             let showAll = mode != .floor1
             for (i, lv) in scene.levels.enumerated() { lv.isEnabled = showAll || i == 0 }
