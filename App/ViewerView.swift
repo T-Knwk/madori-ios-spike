@@ -50,7 +50,7 @@ struct ViewerView: UIViewRepresentable {
                 if let img = Tex.sky(), let env = try? await EnvironmentResource(equirectangular: img) {
                     view.environment.background = .skybox(env)
                     view.environment.lighting.resource = env
-                    view.environment.lighting.intensityExponent = 0.15
+                    view.environment.lighting.intensityExponent = -0.2
                     context.coordinator.ambientLoaded()
                 }
             }
@@ -84,7 +84,7 @@ struct ViewerView: UIViewRepresentable {
 
         // 焼き込みの面と明るさが揃うよう、焼き込みありのときは環境光を弱める
         private func syncAmbient() {
-            arView?.environment.lighting.intensityExponent = bakeShown ? 0.0 : 0.15
+            arView?.environment.lighting.intensityExponent = bakeShown ? 0.0 : -0.2
         }
 
         // 俯瞰（1階・2階）では焼き込みを使わない。天井がある前提の陰が、天井を外した絵では不自然に見えるため
